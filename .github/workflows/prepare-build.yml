@@ -1,0 +1,62 @@
+name: Prepare project and build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prepare-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract project sources
+        run: |
+          set -euo pipefail
+          unzip -o raspisanie-final.zip -d project
+          cp project/build.gradle.kts .
+          cp project/settings.gradle.kts .
+          cp project/gradle.properties .
+          cp -a project/app .
+          if [ -f project/gradlew ]; then cp project/gradlew .; fi
+          if [ -d project/gradle ]; then cp -a project/gradle .; fi
+
+      - name: Commit extracted source files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add build.gradle.kts settings.gradle.kts gradle.properties app
+          if ! git diff --cached --quiet; then
+            git commit -m "Extract Android project sources"
+            git push
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Create Gradle wrapper if missing
+        run: |
+          if [ ! -f gradlew ]; then gradle wrapper; fi
+          chmod +x gradlew
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: raspisanie-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
